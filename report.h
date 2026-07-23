@@ -15,7 +15,8 @@ typedef struct {
     const saxi_header_t *h;   /* always required, never NULL */
     const saxi_symtab_t *symtab; /* required iff opt_s */
     const saxi_reloc_t *reloc;   /* required iff opt_r */
-    int opt_H, opt_f, opt_S, opt_s, opt_r;
+    const saxi_compiler_t *compiler; /* required iff opt_c */
+    int opt_H, opt_f, opt_S, opt_s, opt_r, opt_c;
 } report_data_t;
 
 /* Human-readable text output (default mode). */

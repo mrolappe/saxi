@@ -1,6 +1,6 @@
 CC      = cc
 CFLAGS  = -std=c89 -Wall -Wextra -pedantic
-SRC     = main.c stfile.c header.c reloc.c symbols.c report.c
+SRC     = main.c stfile.c header.c reloc.c symbols.c compiler.c report.c
 OBJ     = $(SRC:.c=.o)
 
 saxi: $(OBJ)
@@ -9,8 +9,8 @@ saxi: $(OBJ)
 %.o: %.c
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-test: test_saxi.c stfile.c header.c reloc.c symbols.c report.c
-	$(CC) $(CFLAGS) -o test_saxi test_saxi.c stfile.c header.c reloc.c symbols.c report.c
+test: test_saxi.c stfile.c header.c reloc.c symbols.c compiler.c report.c
+	$(CC) $(CFLAGS) -o test_saxi test_saxi.c stfile.c header.c reloc.c symbols.c compiler.c report.c
 	./test_saxi
 
 clean:

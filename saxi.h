@@ -112,4 +112,26 @@ typedef struct {
     saxi_symbol_t *symbols;     /* malloc'd, symbol_count entries, or NULL */
 } saxi_symtab_t;
 
+/* --- compiler/linker heuristic (HANDOFF sec 7 "-c", REFERENZ sec 4) ---
+ * Inherently unreliable: this is a *guess* with a confidence level and the
+ * evidence it rests on, never a definitive identification. */
+enum {
+    SAXI_CONF_NONE   = 0, /* no usable evidence -- guess stays "unknown" */
+    SAXI_CONF_LOW    = 1,
+    SAXI_CONF_MEDIUM = 2,
+    SAXI_CONF_HIGH   = 3
+};
+
+#define SAXI_COMPILER_GUESS_MAX 64
+#define SAXI_COMPILER_EVIDENCE_MAX 8
+
+typedef struct {
+    char guess[SAXI_COMPILER_GUESS_MAX + 1]; /* human-readable toolchain guess */
+    int confidence;                          /* SAXI_CONF_* */
+    size_t evidence_count;
+    /* static string literals owned by compiler.c -- never freed, never
+     * mutated; the report just prints them. */
+    const char *evidence[SAXI_COMPILER_EVIDENCE_MAX];
+} saxi_compiler_t;
+
 #endif /* SAXI_H */

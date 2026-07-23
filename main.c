@@ -9,6 +9,7 @@
 #include "header.h"
 #include "reloc.h"
 #include "symbols.h"
+#include "compiler.h"
 #include "report.h"
 
 static void print_help(const char *prog)
@@ -19,21 +20,24 @@ static void print_help(const char *prog)
     printf("  -S  segment sizes + computed memory need\n");
     printf("  -s  symbol table (format + listing)\n");
     printf("  -r  relocation table statistics\n");
+    printf("  -c  compiler/linker heuristic\n");
     printf("  -j  JSON output instead of text\n");
     printf("  -h  this help\n");
     printf("  no aspect options: print everything above\n");
-    printf("  -c -d  reserved, not yet implemented\n");
+    printf("  -d  reserved, not yet implemented\n");
 }
 
 /* Loads + parses one file, reports the requested sections, returns the
  * exit code this single file warrants (0..3). */
 static int process_file(const char *path, int opt_H, int opt_f, int opt_S,
-                         int opt_s, int opt_r, int opt_j)
+                         int opt_s, int opt_r, int opt_c, int opt_j)
 {
     st_file_t f;
     saxi_header_t h;
     saxi_symtab_t symtab;
     saxi_reloc_t reloc;
+    saxi_compiler_t comp;
+    int need_symtab;
     report_data_t d;
     int rc;
 
@@ -65,22 +69,30 @@ static int process_file(const char *path, int opt_H, int opt_f, int opt_S,
         rc = SAXI_OK;
     }
 
-    if (opt_s) {
+    /* The compiler heuristic reads the symbol table, so parse it whenever
+     * either -s or -c is set (but list it only under -s). */
+    need_symtab = opt_s || opt_c;
+    if (need_symtab) {
         parse_symbols(f.buf, f.len, &h, &symtab);
     }
     if (opt_r) {
         parse_reloc(f.buf, f.len, &h, &reloc);
+    }
+    if (opt_c) {
+        parse_compiler(&h, &symtab, &comp);
     }
 
     d.path = path;
     d.h = &h;
     d.symtab = opt_s ? &symtab : NULL;
     d.reloc = opt_r ? &reloc : NULL;
+    d.compiler = opt_c ? &comp : NULL;
     d.opt_H = opt_H;
     d.opt_f = opt_f;
     d.opt_S = opt_S;
     d.opt_s = opt_s;
     d.opt_r = opt_r;
+    d.opt_c = opt_c;
 
     if (opt_j) {
         report_json(stdout, &d);
@@ -88,7 +100,7 @@ static int process_file(const char *path, int opt_H, int opt_f, int opt_S,
         report_text(stdout, &d);
     }
 
-    if (opt_s) {
+    if (need_symtab) {
         free_symbols(&symtab);
     }
     st_free(&f);
@@ -97,7 +109,8 @@ static int process_file(const char *path, int opt_H, int opt_f, int opt_S,
 
 int main(int argc, char **argv)
 {
-    int opt_H = 0, opt_f = 0, opt_S = 0, opt_s = 0, opt_r = 0, opt_j = 0;
+    int opt_H = 0, opt_f = 0, opt_S = 0, opt_s = 0, opt_r = 0, opt_c = 0;
+    int opt_j = 0;
     int opt_h = 0;
     int any_flag = 0;
     int nfiles = 0;
@@ -115,10 +128,11 @@ int main(int argc, char **argv)
                     case 'S': opt_S = 1; any_flag = 1; break;
                     case 's': opt_s = 1; any_flag = 1; break;
                     case 'r': opt_r = 1; any_flag = 1; break;
+                    case 'c': opt_c = 1; any_flag = 1; break;
                     case 'j': opt_j = 1; break; /* mode, not an aspect */
                     case 'h': opt_h = 1; any_flag = 1; break;
-                    /* reserved for later phases: accepted, no-op */
-                    case 'c': case 'd':
+                    /* reserved for phase 5 (disassembler seam): accepted, no-op */
+                    case 'd':
                         any_flag = 1;
                         break;
                     default:
@@ -145,7 +159,7 @@ int main(int argc, char **argv)
 
     if (!any_flag) {
         /* no aspect options at all: report everything */
-        opt_H = opt_f = opt_S = opt_s = opt_r = 1;
+        opt_H = opt_f = opt_S = opt_s = opt_r = opt_c = 1;
     }
 
     for (i = 1; i < argc; i++) {
@@ -153,7 +167,8 @@ int main(int argc, char **argv)
         if (argv[i][0] == '-' && argv[i][1] != '\0') {
             continue;
         }
-        rc = process_file(argv[i], opt_H, opt_f, opt_S, opt_s, opt_r, opt_j);
+        rc = process_file(argv[i], opt_H, opt_f, opt_S, opt_s, opt_r, opt_c,
+                          opt_j);
         if (rc > worst) {
             worst = rc;
         }

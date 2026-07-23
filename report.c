@@ -23,6 +23,16 @@ static const char *symfmt_name(int fmt)
     }
 }
 
+static const char *confidence_name(int c)
+{
+    switch (c) {
+        case SAXI_CONF_HIGH:   return "high";
+        case SAXI_CONF_MEDIUM: return "medium";
+        case SAXI_CONF_LOW:    return "low";
+        default:               return "none";
+    }
+}
+
 /* ------------------------------------------------------------------ */
 /* text mode                                                           */
 /* ------------------------------------------------------------------ */
@@ -137,6 +147,23 @@ static void text_reloc(FILE *out, const saxi_reloc_t *r)
     }
 }
 
+static void text_compiler(FILE *out, const saxi_compiler_t *c)
+{
+    size_t i;
+    fprintf(out, "-- compiler/linker heuristic --\n");
+    fprintf(out, "guess: %s (confidence: %s)\n",
+            c->guess, confidence_name(c->confidence));
+    if (c->evidence_count == 0) {
+        fprintf(out, "evidence: none\n");
+    } else {
+        fprintf(out, "evidence:\n");
+        for (i = 0; i < c->evidence_count; i++) {
+            fprintf(out, "  - %s\n", c->evidence[i]);
+        }
+    }
+    fprintf(out, "NOTE: heuristic guess, not a definitive identification\n");
+}
+
 void report_text(FILE *out, const report_data_t *d)
 {
     fprintf(out, "=== %s ===\n", d->path);
@@ -146,6 +173,7 @@ void report_text(FILE *out, const report_data_t *d)
     if (d->opt_S) text_sizes(out, d->h);
     if (d->opt_s) text_symbols(out, d->symtab);
     if (d->opt_r) text_reloc(out, d->reloc);
+    if (d->opt_c) text_compiler(out, d->compiler);
 }
 
 /* ------------------------------------------------------------------ */
@@ -303,6 +331,20 @@ static void json_reloc(FILE *out, const saxi_reloc_t *r)
     fputc('}', out);
 }
 
+static void json_compiler(FILE *out, const saxi_compiler_t *c)
+{
+    size_t i;
+    fputs("\"compiler\":{", out);
+    json_str(out, "guess", c->guess, 1);
+    json_str(out, "confidence", confidence_name(c->confidence), 1);
+    fputs("\"evidence\":[", out);
+    for (i = 0; i < c->evidence_count; i++) {
+        report_json_escape(out, c->evidence[i]);
+        if (i + 1 < c->evidence_count) fputc(',', out);
+    }
+    fputs("]}", out);
+}
+
 void report_json(FILE *out, const report_data_t *d)
 {
     int need_comma;
@@ -317,7 +359,8 @@ void report_json(FILE *out, const report_data_t *d)
     fputs("},", out);
 
     /* how many aspect objects follow, so we know where commas go */
-    need_comma = d->opt_H + d->opt_f + d->opt_S + d->opt_s + d->opt_r;
+    need_comma = d->opt_H + d->opt_f + d->opt_S + d->opt_s + d->opt_r
+               + d->opt_c;
 
     if (d->opt_H) { need_comma--; json_header(out, d->h);
                     if (need_comma > 0) fputc(',', out); }
@@ -327,7 +370,9 @@ void report_json(FILE *out, const report_data_t *d)
                     if (need_comma > 0) fputc(',', out); }
     if (d->opt_s) { need_comma--; json_symbols(out, d->symtab);
                     if (need_comma > 0) fputc(',', out); }
-    if (d->opt_r) { need_comma--; json_reloc(out, d->reloc); }
+    if (d->opt_r) { need_comma--; json_reloc(out, d->reloc);
+                    if (need_comma > 0) fputc(',', out); }
+    if (d->opt_c) { need_comma--; json_compiler(out, d->compiler); }
 
     fputc('}', out);
     fputc('\n', out);

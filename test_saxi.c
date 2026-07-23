@@ -9,6 +9,7 @@
 #include "header.h"
 #include "reloc.h"
 #include "symbols.h"
+#include "compiler.h"
 #include "report.h"
 
 int main(void)
@@ -288,6 +289,54 @@ int main(void)
         fclose(tmp);
 
         assert(strcmp(buf, "\"A\\\\x1F\\\"B\\nC\"") == 0);
+    }
+
+    /* --- (k)-(n) compiler heuristic. Symtabs are built by hand so the
+     * heuristic is exercised in isolation from symbols.c. --- */
+    {
+        saxi_header_t ch;
+        saxi_symtab_t cst;
+        saxi_symbol_t syms[1];
+        saxi_compiler_t comp;
+
+        /* (k) GCC marker symbol -> high confidence GCC */
+        memset(&ch, 0, sizeof(ch)); ch.ssize = 14;
+        memset(syms, 0, sizeof(syms));
+        strcpy(syms[0].name, "gcc2_compiled.");
+        memset(&cst, 0, sizeof(cst));
+        cst.format = SAXI_SYMFMT_GST; cst.symbol_count = 1; cst.symbols = syms;
+        memset(&comp, 0xAA, sizeof(comp));
+        assert(parse_compiler(&ch, &cst, &comp) == 0);
+        assert(comp.confidence == SAXI_CONF_HIGH);
+        assert(strstr(comp.guess, "GCC") != NULL);
+        assert(comp.evidence_count >= 1);
+
+        /* (l) plain DRI symbol -> low-confidence DRI family */
+        memset(&ch, 0, sizeof(ch)); ch.ssize = 14;
+        memset(syms, 0, sizeof(syms));
+        strcpy(syms[0].name, "main");
+        memset(&cst, 0, sizeof(cst));
+        cst.format = SAXI_SYMFMT_DRI; cst.symbol_count = 1; cst.symbols = syms;
+        memset(&comp, 0xAA, sizeof(comp));
+        assert(parse_compiler(&ch, &cst, &comp) == 0);
+        assert(comp.confidence == SAXI_CONF_LOW);
+
+        /* (m) stripped (no symtab, ssize 0) -> no confidence, no crash */
+        memset(&ch, 0, sizeof(ch)); /* ssize = 0 */
+        memset(&comp, 0xAA, sizeof(comp));
+        assert(parse_compiler(&ch, NULL, &comp) == 0);
+        assert(comp.confidence == SAXI_CONF_NONE);
+        assert(strcmp(comp.guess, "unknown") == 0);
+
+        /* (n) GST format, no GCC marker -> medium confidence */
+        memset(&ch, 0, sizeof(ch)); ch.ssize = 14;
+        memset(syms, 0, sizeof(syms));
+        strcpy(syms[0].name, "someSymbol");
+        memset(&cst, 0, sizeof(cst));
+        cst.format = SAXI_SYMFMT_GST; cst.symbol_count = 1; cst.symbols = syms;
+        memset(&comp, 0xAA, sizeof(comp));
+        assert(parse_compiler(&ch, &cst, &comp) == 0);
+        assert(comp.confidence == SAXI_CONF_MEDIUM);
     }
 
     printf("all tests passed\n");
