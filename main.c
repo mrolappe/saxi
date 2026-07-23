@@ -1,0 +1,163 @@
+/* main.c -- saxi: Simple Atari eXecutable Info. Hand-written cumulative
+ * option parser (no getopt -- HANDOFF.md sec 7). Control only: parse
+ * options, load the file, call the parsers to fill structs, hand the
+ * structs to report.c to format (text or JSON, HANDOFF.md sec 8). -c -d
+ * remain reserved (accepted, inert) for later phases. */
+#include <stdio.h>
+#include "saxi.h"
+#include "stfile.h"
+#include "header.h"
+#include "reloc.h"
+#include "symbols.h"
+#include "report.h"
+
+static void print_help(const char *prog)
+{
+    printf("usage: %s [options] file...\n", prog);
+    printf("  -H  header raw values\n");
+    printf("  -f  PRGFLAGS decoded\n");
+    printf("  -S  segment sizes + computed memory need\n");
+    printf("  -s  symbol table (format + listing)\n");
+    printf("  -r  relocation table statistics\n");
+    printf("  -j  JSON output instead of text\n");
+    printf("  -h  this help\n");
+    printf("  no aspect options: print everything above\n");
+    printf("  -c -d  reserved, not yet implemented\n");
+}
+
+/* Loads + parses one file, reports the requested sections, returns the
+ * exit code this single file warrants (0..3). */
+static int process_file(const char *path, int opt_H, int opt_f, int opt_S,
+                         int opt_s, int opt_r, int opt_j)
+{
+    st_file_t f;
+    saxi_header_t h;
+    saxi_symtab_t symtab;
+    saxi_reloc_t reloc;
+    report_data_t d;
+    int rc;
+
+    if (st_load(path, &f) != 0) {
+        fprintf(stderr, "%s: cannot open/read file\n", path);
+        return SAXI_ERR_UNREADABLE;
+    }
+
+    parse_header(f.buf, f.len, &h);
+
+    if (h.header_too_short) {
+        fprintf(stderr, "%s: file too short for a 28-byte header (%lu "
+                        "byte(s)) -- structurally corrupt\n",
+                path, (unsigned long) f.len);
+        st_free(&f);
+        return SAXI_ERR_CORRUPT;
+    }
+
+    if (h.bad_magic) {
+        fprintf(stderr, "%s: bad magic 0x%04X (expected 0x601A) -- not a "
+                        "GEMDOS executable\n", path, h.magic);
+        rc = SAXI_ERR_BADMAGIC;
+    } else if (h.corrupt) {
+        fprintf(stderr, "%s: header claims more data (28+tsize+dsize+"
+                        "ssize) than the file contains -- structurally "
+                        "corrupt\n", path);
+        rc = SAXI_ERR_CORRUPT;
+    } else {
+        rc = SAXI_OK;
+    }
+
+    if (opt_s) {
+        parse_symbols(f.buf, f.len, &h, &symtab);
+    }
+    if (opt_r) {
+        parse_reloc(f.buf, f.len, &h, &reloc);
+    }
+
+    d.path = path;
+    d.h = &h;
+    d.symtab = opt_s ? &symtab : NULL;
+    d.reloc = opt_r ? &reloc : NULL;
+    d.opt_H = opt_H;
+    d.opt_f = opt_f;
+    d.opt_S = opt_S;
+    d.opt_s = opt_s;
+    d.opt_r = opt_r;
+
+    if (opt_j) {
+        report_json(stdout, &d);
+    } else {
+        report_text(stdout, &d);
+    }
+
+    if (opt_s) {
+        free_symbols(&symtab);
+    }
+    st_free(&f);
+    return rc;
+}
+
+int main(int argc, char **argv)
+{
+    int opt_H = 0, opt_f = 0, opt_S = 0, opt_s = 0, opt_r = 0, opt_j = 0;
+    int opt_h = 0;
+    int any_flag = 0;
+    int nfiles = 0;
+    int worst = SAXI_OK;
+    int i;
+
+    for (i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if (a[0] == '-' && a[1] != '\0') {
+            int j;
+            for (j = 1; a[j] != '\0'; j++) {
+                switch (a[j]) {
+                    case 'H': opt_H = 1; any_flag = 1; break;
+                    case 'f': opt_f = 1; any_flag = 1; break;
+                    case 'S': opt_S = 1; any_flag = 1; break;
+                    case 's': opt_s = 1; any_flag = 1; break;
+                    case 'r': opt_r = 1; any_flag = 1; break;
+                    case 'j': opt_j = 1; break; /* mode, not an aspect */
+                    case 'h': opt_h = 1; any_flag = 1; break;
+                    /* reserved for later phases: accepted, no-op */
+                    case 'c': case 'd':
+                        any_flag = 1;
+                        break;
+                    default:
+                        fprintf(stderr, "%s: unknown option -%c\n",
+                                argv[0], a[j]);
+                        return SAXI_ERR_UNREADABLE;
+                }
+            }
+        } else {
+            nfiles++;
+        }
+    }
+
+    if (opt_h) {
+        print_help(argv[0]);
+        return SAXI_OK;
+    }
+
+    if (nfiles == 0) {
+        fprintf(stderr, "usage: %s [options] file...  (-h for help)\n",
+                argv[0]);
+        return SAXI_ERR_UNREADABLE;
+    }
+
+    if (!any_flag) {
+        /* no aspect options at all: report everything */
+        opt_H = opt_f = opt_S = opt_s = opt_r = 1;
+    }
+
+    for (i = 1; i < argc; i++) {
+        int rc;
+        if (argv[i][0] == '-' && argv[i][1] != '\0') {
+            continue;
+        }
+        rc = process_file(argv[i], opt_H, opt_f, opt_S, opt_s, opt_r, opt_j);
+        if (rc > worst) {
+            worst = rc;
+        }
+    }
+
+    return worst;
+}
