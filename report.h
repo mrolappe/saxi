@@ -17,6 +17,11 @@ typedef struct {
     const saxi_reloc_t *reloc;   /* required iff opt_r */
     const saxi_compiler_t *compiler; /* required iff opt_c */
     int opt_H, opt_f, opt_S, opt_s, opt_r, opt_c;
+#ifdef WITH_DISASM
+    int opt_d;               /* disasm is opt-in only, never in default-all */
+    const unsigned char *buf; /* raw file bytes, for disasm_text (sec 8) */
+    size_t len;
+#endif
 } report_data_t;
 
 /* Human-readable text output (default mode). */

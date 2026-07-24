@@ -1,6 +1,7 @@
 /* report.c -- see report.h. All parsing is done elsewhere (header.c,
  * symbols.c, reloc.c); this file only formats already-filled structs. */
 #include "report.h"
+#include "disasm.h" /* always compilable; disasm_text itself is WITH_DISASM-only */
 #include <string.h>
 
 static const char *mint_prot_name(u32 v)
@@ -174,6 +175,9 @@ void report_text(FILE *out, const report_data_t *d)
     if (d->opt_s) text_symbols(out, d->symtab);
     if (d->opt_r) text_reloc(out, d->reloc);
     if (d->opt_c) text_compiler(out, d->compiler);
+#ifdef WITH_DISASM
+    if (d->opt_d) disasm_text(out, d->buf, d->len, d->h);
+#endif
 }
 
 /* ------------------------------------------------------------------ */
@@ -345,6 +349,10 @@ static void json_compiler(FILE *out, const saxi_compiler_t *c)
     fputs("]}", out);
 }
 
+/* -d/disasm deliberately has no JSON path: a per-instruction listing isn't
+ * a meaningful machine-readable aspect for a placeholder seam, and HANDOFF
+ * sec 8 only asks for the seam, not a disasm JSON schema. Add one if/when
+ * the real Musashi binding lands and a consumer actually needs it. */
 void report_json(FILE *out, const report_data_t *d)
 {
     int need_comma;

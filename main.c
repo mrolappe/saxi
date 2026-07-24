@@ -1,8 +1,9 @@
 /* main.c -- saxi: Simple Atari eXecutable Info. Hand-written cumulative
  * option parser (no getopt -- HANDOFF.md sec 7). Control only: parse
  * options, load the file, call the parsers to fill structs, hand the
- * structs to report.c to format (text or JSON, HANDOFF.md sec 8). -c -d
- * remain reserved (accepted, inert) for later phases. */
+ * structs to report.c to format (text or JSON, HANDOFF.md sec 8). -d is
+ * real only in the WITH_DISASM build (phase 5 seam); in the default build
+ * it stays a reserved no-op with a clear message. */
 #include <stdio.h>
 #include "saxi.h"
 #include "stfile.h"
@@ -10,6 +11,7 @@
 #include "reloc.h"
 #include "symbols.h"
 #include "compiler.h"
+#include "disasm.h"
 #include "report.h"
 
 static void print_help(const char *prog)
@@ -23,14 +25,19 @@ static void print_help(const char *prog)
     printf("  -c  compiler/linker heuristic\n");
     printf("  -j  JSON output instead of text\n");
     printf("  -h  this help\n");
-    printf("  no aspect options: print everything above\n");
-    printf("  -d  reserved, not yet implemented\n");
+    printf("  no aspect options: print everything above (never -d, opt-in only)\n");
+#ifdef WITH_DISASM
+    printf("  -d  disassemble TEXT segment (placeholder walk; opt-in only)\n");
+#else
+    printf("  -d  disassembly -- requires the WITH_DISASM build (reserved here)\n");
+#endif
 }
 
 /* Loads + parses one file, reports the requested sections, returns the
  * exit code this single file warrants (0..3). */
 static int process_file(const char *path, int opt_H, int opt_f, int opt_S,
-                         int opt_s, int opt_r, int opt_c, int opt_j)
+                         int opt_s, int opt_r, int opt_c, int opt_d,
+                         int opt_j)
 {
     st_file_t f;
     saxi_header_t h;
@@ -93,6 +100,13 @@ static int process_file(const char *path, int opt_H, int opt_f, int opt_S,
     d.opt_s = opt_s;
     d.opt_r = opt_r;
     d.opt_c = opt_c;
+#ifdef WITH_DISASM
+    d.opt_d = opt_d;
+    d.buf = f.buf;
+    d.len = f.len;
+#else
+    (void) opt_d; /* not available in this build, see print_help/main() */
+#endif
 
     if (opt_j) {
         report_json(stdout, &d);
@@ -110,6 +124,7 @@ static int process_file(const char *path, int opt_H, int opt_f, int opt_S,
 int main(int argc, char **argv)
 {
     int opt_H = 0, opt_f = 0, opt_S = 0, opt_s = 0, opt_r = 0, opt_c = 0;
+    int opt_d = 0;
     int opt_j = 0;
     int opt_h = 0;
     int any_flag = 0;
@@ -131,8 +146,11 @@ int main(int argc, char **argv)
                     case 'c': opt_c = 1; any_flag = 1; break;
                     case 'j': opt_j = 1; break; /* mode, not an aspect */
                     case 'h': opt_h = 1; any_flag = 1; break;
-                    /* reserved for phase 5 (disassembler seam): accepted, no-op */
+                    /* opt-in only, never part of the no-flags default-all
+                     * set; real in the WITH_DISASM build, reserved no-op
+                     * (with a stderr note) otherwise -- see below */
                     case 'd':
+                        opt_d = 1;
                         any_flag = 1;
                         break;
                     default:
@@ -158,9 +176,17 @@ int main(int argc, char **argv)
     }
 
     if (!any_flag) {
-        /* no aspect options at all: report everything */
+        /* no aspect options at all: report everything -- except -d, which
+         * is opt-in only even in the WITH_DISASM build (HANDOFF sec 7) */
         opt_H = opt_f = opt_S = opt_s = opt_r = opt_c = 1;
     }
+
+#ifndef WITH_DISASM
+    if (opt_d) {
+        fprintf(stderr, "%s: -d (disassembly) requires the WITH_DISASM "
+                        "build; ignoring\n", argv[0]);
+    }
+#endif
 
     for (i = 1; i < argc; i++) {
         int rc;
@@ -168,7 +194,7 @@ int main(int argc, char **argv)
             continue;
         }
         rc = process_file(argv[i], opt_H, opt_f, opt_S, opt_s, opt_r, opt_c,
-                          opt_j);
+                          opt_d, opt_j);
         if (rc > worst) {
             worst = rc;
         }

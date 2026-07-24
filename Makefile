@@ -1,6 +1,13 @@
 CC      = cc
 CFLAGS  = -std=c89 -Wall -Wextra -pedantic
 SRC     = main.c stfile.c header.c reloc.c symbols.c compiler.c report.c
+# make DISASM=1: extended build, adds the disasm.c seam body + -DWITH_DISASM
+# (HANDOFF.md sec 8). Default make stays exactly as before -- no disasm.c,
+# no flag, strictly portable and dependency-free.
+ifdef DISASM
+CFLAGS += -DWITH_DISASM
+SRC    += disasm.c
+endif
 OBJ     = $(SRC:.c=.o)
 
 saxi: $(OBJ)
@@ -9,8 +16,10 @@ saxi: $(OBJ)
 %.o: %.c
 	$(CC) $(CFLAGS) -c -o $@ $<
 
-test: test_saxi.c stfile.c header.c reloc.c symbols.c compiler.c report.c
-	$(CC) $(CFLAGS) -o test_saxi test_saxi.c stfile.c header.c reloc.c symbols.c compiler.c report.c
+TESTLIB = $(filter-out main.c,$(SRC))
+
+test: test_saxi.c $(TESTLIB)
+	$(CC) $(CFLAGS) -o test_saxi test_saxi.c $(TESTLIB)
 	./test_saxi
 
 clean:

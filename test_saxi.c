@@ -10,6 +10,7 @@
 #include "reloc.h"
 #include "symbols.h"
 #include "compiler.h"
+#include "disasm.h"
 #include "report.h"
 
 int main(void)
@@ -338,6 +339,37 @@ int main(void)
         assert(parse_compiler(&ch, &cst, &comp) == 0);
         assert(comp.confidence == SAXI_CONF_MEDIUM);
     }
+
+    /* --- (o) disasm seam: bounds-checked walk must never read past len
+     * even when the header's tsize claims far more TEXT than the buffer
+     * actually has (truncated/corrupt file). WITH_DISASM only -- inert
+     * seam in the default build, so there's nothing to check there. */
+#ifdef WITH_DISASM
+    {
+        unsigned char buf[28 + 4]; /* only 4 TEXT bytes actually present */
+        saxi_header_t th;
+        FILE *tmp = tmpfile();
+        char out[256];
+        size_t n;
+
+        memset(buf, 0, sizeof(buf));
+        buf[28] = 0x11; buf[29] = 0x22; buf[30] = 0x33; buf[31] = 0x44;
+
+        memset(&th, 0, sizeof(th));
+        th.tsize = 0xFFFFFFFFUL; /* lies: claims far more than is present */
+
+        assert(tmp != NULL);
+        disasm_text(tmp, buf, sizeof(buf), &th); /* must not crash/read OOB */
+        rewind(tmp);
+        n = fread(out, 1, sizeof(out) - 1, tmp);
+        out[n] = '\0';
+        fclose(tmp);
+
+        /* clamped to the 4 real TEXT bytes -> exactly two opcode words */
+        assert(strstr(out, "1122") != NULL);
+        assert(strstr(out, "3344") != NULL);
+    }
+#endif
 
     printf("all tests passed\n");
     return 0;
